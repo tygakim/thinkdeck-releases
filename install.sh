@@ -2,7 +2,7 @@
 # Thinkdeck installer for macOS (Apple silicon). No sudo, no Homebrew.
 # Installs: Thinkdeck app, Claude Code CLI, Codex CLI, Node.js (for slides).
 # Skips anything that is already installed. Changes nothing outside
-# /Applications/workaholic.app, ~/.local/bin, ~/.nvm and your shell profile.
+# /Applications/Thinkdeck.app (or workaholic.app), ~/.local/bin, ~/.nvm and your shell profile.
 set -u
 say() { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
 ok() { printf '    ✓ %s\n' "$1"; }
@@ -15,10 +15,12 @@ mkdir -p "$HOME/.local/bin"
 export PATH="$HOME/.local/bin:$PATH"
 
 say "1/5 Thinkdeck 앱"
-APPDIR=/Applications/workaholic.app
+APPS_DIR=${THINKDECK_APPS_DIR:-/Applications}
+APPDIR=""   # the installed app: Thinkdeck.app (0.14.4+) or workaholic.app (earlier)
+for n in Thinkdeck.app workaholic.app; do [ -d "$APPS_DIR/$n" ] && { APPDIR="$APPS_DIR/$n"; break; }; done
 latest=$(curl -fsSL https://github.com/tygakim/thinkdeck-releases/releases/latest/download/latest.json 2>/dev/null | sed -n 's/.*"version" *: *"\([0-9.]*\)".*/\1/p' | head -1)
 installed=""
-[ -d "$APPDIR" ] && installed=$(defaults read "$APPDIR/Contents/Info" CFBundleShortVersionString 2>/dev/null)
+[ -n "$APPDIR" ] && installed=$(defaults read "$APPDIR/Contents/Info" CFBundleShortVersionString 2>/dev/null)
 older() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ]; }
 need=0
 if [ -z "$installed" ]; then need=1
@@ -26,16 +28,27 @@ elif [ -n "$latest" ] && older "$installed" "$latest"; then
   printf '    지금 설치된 버전: %s, 최신: %s. 새 버전으로 바꿉니다.\n' "$installed" "$latest"; need=1
 else ok "이미 최신입니다 ($installed). 앞으로는 앱이 스스로 업데이트합니다."; fi
 if [ $need = 1 ]; then
-  while pgrep -f "$APPDIR/Contents/MacOS/" >/dev/null 2>&1; do
+  while pgrep -f "$APPS_DIR/(Thinkdeck|workaholic).app/Contents/MacOS/" >/dev/null 2>&1; do
     [ -n "${THINKDECK_NO_PROMPT:-}" ] && fail "Thinkdeck이 켜져 있습니다. ⌘Q로 끈 뒤 다시 실행하세요."
     printf '    Thinkdeck이 켜져 있습니다. Thinkdeck 창을 누르고 ⌘Q로 끈 뒤 Enter를 누르세요. '; read -r _ < /dev/tty || exit 1
   done
   tmp=$(mktemp -d)
   curl -fL --progress-bar -o "$tmp/t.dmg" https://github.com/tygakim/thinkdeck-releases/releases/latest/download/Thinkdeck-arm64.dmg || fail "다운로드 실패"
   hdiutil attach -nobrowse -quiet -mountpoint "$tmp/mnt" "$tmp/t.dmg" || fail "DMG를 열 수 없습니다"
-  if [ -d "$APPDIR" ]; then mv "$APPDIR" "$HOME/.Trash/workaholic-$installed-$(date +%s).app" || { hdiutil detach -quiet "$tmp/mnt"; fail "예전 앱을 휴지통으로 옮기지 못했습니다"; }; fi
-  ditto "$tmp/mnt/workaholic.app" "$APPDIR" || { hdiutil detach -quiet "$tmp/mnt"; fail "응용 프로그램 폴더에 복사하지 못했습니다"; }
+  src=$(find "$tmp/mnt" -maxdepth 1 -name '*.app' -type d | head -1)
+  [ -n "$src" ] || { hdiutil detach -quiet "$tmp/mnt"; fail "DMG 안에 앱이 없습니다"; }
+  name=$(basename "$src"); stage="$APPS_DIR/.$name.installing"
+  rm -rf "$stage"
+  # Copy and check the new app first; the old app moves only after this works.
+  ditto "$src" "$stage" && codesign --verify --deep --strict "$stage" 2>/dev/null \
+    || { rm -rf "$stage"; hdiutil detach -quiet "$tmp/mnt"; fail "새 앱을 복사하거나 확인하지 못했습니다. 예전 앱은 그대로입니다."; }
   hdiutil detach -quiet "$tmp/mnt"; rm -rf "$tmp"
+  for n in Thinkdeck.app workaholic.app; do
+    if [ -d "$APPS_DIR/$n" ]; then mv "$APPS_DIR/$n" "$HOME/.Trash/${n%.app}-$installed-$(date +%s).app" \
+      || { rm -rf "$stage"; fail "예전 앱을 휴지통으로 옮기지 못했습니다. 예전 앱은 그대로입니다."; }; fi
+  done
+  mv "$stage" "$APPS_DIR/$name" || fail "새 앱을 제자리에 두지 못했습니다: $stage"
+  APPDIR="$APPS_DIR/$name"
   if [ -n "$installed" ]; then ok "새 버전으로 바꿨습니다 ($(defaults read "$APPDIR/Contents/Info" CFBundleShortVersionString)). 예전 앱은 휴지통에 있고, 데이터는 그대로입니다."
   else ok "설치했습니다 ($(defaults read "$APPDIR/Contents/Info" CFBundleShortVersionString))."; fi
 fi
@@ -113,7 +126,7 @@ else
 fi
 
 say "Thinkdeck을 엽니다"
-[ -n "${THINKDECK_NO_PROMPT:-}" ] || open /Applications/workaholic.app
+[ -n "${THINKDECK_NO_PROMPT:-}" ] || open "$APPDIR"
 cat <<'EOF'
   macOS가 "열 수 없습니다"라고 막으면:
     1) 그 창에서 [완료]를 누르고
