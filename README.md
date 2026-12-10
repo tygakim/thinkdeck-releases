@@ -11,7 +11,7 @@ Thinkdeck은 AI 에이전트와 대화하면서 문서와 슬라이드를 만드
 curl -fsSL https://raw.githubusercontent.com/tygakim/thinkdeck-releases/main/install.sh | bash
 ```
 
-Thinkdeck 앱, Claude Code CLI, Codex CLI, Node.js를 한 번에 설치합니다. 이미 있는 것은 건너뜁니다.
+Thinkdeck 앱, Claude Code CLI, Codex CLI, Node.js, 슬라이드 엔진을 한 번에 설치하고 로그인까지 안내합니다. 이미 있는 것은 건너뛰고, 예전 버전의 앱은 새 버전으로 바꿉니다(데이터는 그대로).
 관리자 암호(sudo)와 Homebrew가 필요 없습니다. 끝나면 화면에 나오는 대로 **로그인 두 가지**만 하면 됩니다.
 
 Claude(데스크톱 앱 또는 Claude Code)에게 맡겨도 됩니다. 이 페이지 주소를 붙여 넣고
