@@ -14,19 +14,33 @@ major=$(sw_vers -productVersion | cut -d. -f1)
 mkdir -p "$HOME/.local/bin"
 export PATH="$HOME/.local/bin:$PATH"
 
-say "1/4 Thinkdeck 앱"
-if [ -d /Applications/workaholic.app ]; then
-  ok "이미 설치되어 있습니다 (앱이 스스로 업데이트합니다)."
-else
+say "1/5 Thinkdeck 앱"
+APPDIR=/Applications/workaholic.app
+latest=$(curl -fsSL https://github.com/tygakim/thinkdeck-releases/releases/latest/download/latest.json 2>/dev/null | sed -n 's/.*"version" *: *"\([0-9.]*\)".*/\1/p' | head -1)
+installed=""
+[ -d "$APPDIR" ] && installed=$(defaults read "$APPDIR/Contents/Info" CFBundleShortVersionString 2>/dev/null)
+older() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ]; }
+need=0
+if [ -z "$installed" ]; then need=1
+elif [ -n "$latest" ] && older "$installed" "$latest"; then
+  printf '    지금 설치된 버전: %s, 최신: %s. 새 버전으로 바꿉니다.\n' "$installed" "$latest"; need=1
+else ok "이미 최신입니다 ($installed). 앞으로는 앱이 스스로 업데이트합니다."; fi
+if [ $need = 1 ]; then
+  while pgrep -f "$APPDIR/Contents/MacOS/" >/dev/null 2>&1; do
+    [ -n "${THINKDECK_NO_PROMPT:-}" ] && fail "Thinkdeck이 켜져 있습니다. ⌘Q로 끈 뒤 다시 실행하세요."
+    printf '    Thinkdeck이 켜져 있습니다. Thinkdeck 창을 누르고 ⌘Q로 끈 뒤 Enter를 누르세요. '; read -r _ < /dev/tty || exit 1
+  done
   tmp=$(mktemp -d)
   curl -fL --progress-bar -o "$tmp/t.dmg" https://github.com/tygakim/thinkdeck-releases/releases/latest/download/Thinkdeck-arm64.dmg || fail "다운로드 실패"
   hdiutil attach -nobrowse -quiet -mountpoint "$tmp/mnt" "$tmp/t.dmg" || fail "DMG를 열 수 없습니다"
-  ditto "$tmp/mnt/workaholic.app" /Applications/workaholic.app || { hdiutil detach -quiet "$tmp/mnt"; fail "응용 프로그램 폴더에 복사하지 못했습니다"; }
+  if [ -d "$APPDIR" ]; then mv "$APPDIR" "$HOME/.Trash/workaholic-$installed-$(date +%s).app" || { hdiutil detach -quiet "$tmp/mnt"; fail "예전 앱을 휴지통으로 옮기지 못했습니다"; }; fi
+  ditto "$tmp/mnt/workaholic.app" "$APPDIR" || { hdiutil detach -quiet "$tmp/mnt"; fail "응용 프로그램 폴더에 복사하지 못했습니다"; }
   hdiutil detach -quiet "$tmp/mnt"; rm -rf "$tmp"
-  ok "설치했습니다."
+  if [ -n "$installed" ]; then ok "새 버전으로 바꿨습니다 ($(defaults read "$APPDIR/Contents/Info" CFBundleShortVersionString)). 예전 앱은 휴지통에 있고, 데이터는 그대로입니다."
+  else ok "설치했습니다 ($(defaults read "$APPDIR/Contents/Info" CFBundleShortVersionString))."; fi
 fi
 
-say "2/4 Claude Code CLI"
+say "2/5 Claude Code CLI"
 if [ -x "$HOME/.local/bin/claude" ] || command -v claude >/dev/null 2>&1; then
   ok "이미 설치되어 있습니다."
 else
@@ -34,7 +48,7 @@ else
   ok "설치했습니다."
 fi
 
-say "3/4 Codex CLI"
+say "3/5 Codex CLI"
 if [ -x "$HOME/.local/bin/codex" ] || command -v codex >/dev/null 2>&1; then
   ok "이미 설치되어 있습니다."
 else
@@ -47,13 +61,26 @@ else
   ok "설치했습니다 (~/.local/bin/codex)."
 fi
 
-say "4/4 Node.js (슬라이드용)"
+say "4/5 Node.js (슬라이드용)"
 if command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 20 ]; then
   ok "이미 설치되어 있습니다 ($(node -v))."
 else
   export NVM_DIR="$HOME/.nvm"
   [ -s "$NVM_DIR/nvm.sh" ] || curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh | bash >/dev/null || fail "nvm 설치 실패"
   . "$NVM_DIR/nvm.sh" && nvm install --lts >/dev/null && ok "설치했습니다 ($(node -v))." || fail "Node 설치 실패"
+fi
+
+say "5/5 슬라이드 엔진"
+BIN="$APPDIR/Contents/MacOS/$(defaults read "$APPDIR/Contents/Info" CFBundleExecutable 2>/dev/null)"
+[ -s "$HOME/.nvm/nvm.sh" ] && { export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; }
+appver=$(defaults read "$APPDIR/Contents/Info" CFBundleShortVersionString 2>/dev/null)
+if [ -x "$BIN" ] && [ -n "$appver" ] && ! older "$appver" "0.14.3"; then
+  printf '    받는 중입니다 (약 350 MB, 몇 분 걸립니다)...\n'
+  out=$("$BIN" --install-slide-engine 2>/dev/null | tail -1)
+  case "$out" in *'"ok":true'*) ok "준비되었습니다.";;
+    *) printf '    ! 엔진 설치가 끝나지 않았습니다. 앱을 처음 열면 앱이 다시 설치합니다.\n    (%s)\n' "$(printf '%s' "$out" | sed -n 's/.*"message" *: *"\([^"]*\)".*/\1/p')";; esac
+else
+  printf '    - 이 앱 버전은 엔진을 앱 안에서 설치합니다.\n'
 fi
 
 case ":$(zsh -lic 'echo $PATH' 2>/dev/null):" in *":$HOME/.local/bin:"*) ;; *)
@@ -92,5 +119,4 @@ cat <<'EOF'
     1) 그 창에서 [완료]를 누르고
     2) 시스템 설정 → 개인정보 보호 및 보안 → 아래쪽 "확인 없이 열기"를 누른 뒤 Mac 암호를 넣으세요. (처음 한 번만)
 
-  슬라이드를 만들려면: Thinkdeck → 설정 → 슬라이드 엔진 → 설치
 EOF
