@@ -59,18 +59,38 @@ fi
 case ":$(zsh -lic 'echo $PATH' 2>/dev/null):" in *":$HOME/.local/bin:"*) ;; *)
   echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.zshrc" ;; esac
 
+ask() { # Enter = yes
+  [ -n "${THINKDECK_NO_PROMPT:-}" ] && return 1
+  printf '%s [Y/n] ' "$1"; read -r a < /dev/tty || return 1
+  case "$a" in n|N|no) return 1;; *) return 0;; esac
+}
+
+say "로그인 (본인 계정)"
+CLAUDE="$HOME/.local/bin/claude"; [ -x "$CLAUDE" ] || CLAUDE=$(command -v claude)
+if "$CLAUDE" auth status >/dev/null 2>&1; then
+  ok "Claude: 이미 로그인되어 있습니다."
+elif ask "    Claude에 로그인합니다. 브라우저가 열리면 로그인하고, 끝나면 이 창으로 돌아오세요. 시작할까요?"; then
+  if "$CLAUDE" auth login < /dev/tty; then ok "Claude 로그인 완료."
+  else printf '    ! Claude 로그인이 끝나지 않았습니다. 설치 줄을 다시 붙여 넣으면 여기부터 이어집니다.\n'; fi
+else
+  printf '    - Claude 로그인을 건너뛰었습니다. 설치 줄을 다시 붙여 넣으면 다시 묻습니다.\n'
+fi
+CODEX="$HOME/.local/bin/codex"; [ -x "$CODEX" ] || CODEX=$(command -v codex)
+if "$CODEX" login status >/dev/null 2>&1; then
+  ok "Codex: 이미 로그인되어 있습니다."
+elif ask "    Codex(ChatGPT 계정)도 쓰시나요? 로그인하려면 Enter, 안 쓰면 n"; then
+  if "$CODEX" login < /dev/tty; then ok "Codex 로그인 완료."
+  else printf '    ! Codex 로그인이 끝나지 않았습니다.\n'; fi
+else
+  printf '    - Codex는 건너뛰었습니다. Claude만 써도 됩니다.\n'
+fi
+
+say "Thinkdeck을 엽니다"
+[ -n "${THINKDECK_NO_PROMPT:-}" ] || open /Applications/workaholic.app
 cat <<'EOF'
+  macOS가 "열 수 없습니다"라고 막으면:
+    1) 그 창에서 [완료]를 누르고
+    2) 시스템 설정 → 개인정보 보호 및 보안 → 아래쪽 "확인 없이 열기"를 누른 뒤 Mac 암호를 넣으세요. (처음 한 번만)
 
-==> 설치가 끝났습니다. 남은 일은 로그인 두 가지입니다 (본인 계정).
-
-  1) Claude 로그인: 터미널에 아래를 입력하고, 브라우저에서 로그인한 뒤 /exit 를 입력합니다.
-       ~/.local/bin/claude
-
-  2) Codex 로그인 (Codex를 쓸 때만): 터미널에 아래를 입력하고 브라우저에서 로그인합니다.
-       ~/.local/bin/codex login
-
-  3) 응용 프로그램에서 Thinkdeck(workaholic)을 엽니다.
-     macOS가 막으면: 시스템 설정 → 개인정보 보호 및 보안 → "확인 없이 열기"
-
-  슬라이드: Thinkdeck → 설정 → 슬라이드 엔진 → 설치
+  슬라이드를 만들려면: Thinkdeck → 설정 → 슬라이드 엔진 → 설치
 EOF
