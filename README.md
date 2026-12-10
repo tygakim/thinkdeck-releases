@@ -29,10 +29,10 @@ Claude(데스크톱 앱 또는 Claude Code)에게 맡겨도 됩니다. 이 페�
 ## 스크립트 없이 직접 설치하기
 
 1. [Thinkdeck-arm64.dmg](https://github.com/tygakim/thinkdeck-releases/releases/latest/download/Thinkdeck-arm64.dmg)를 받아서 엽니다.
-2. `workaholic` 아이콘을 **Applications** 폴더로 끌어 놓습니다. 설치 후 이름은 Thinkdeck으로 보입니다.
+2. Thinkdeck 아이콘(0.14.3까지는 `workaholic`)을 **Applications** 폴더로 끌어 놓습니다.
 3. 응용 프로그램에서 Thinkdeck을 엽니다.
    - "확인되지 않은 개발자" 또는 "열 수 없습니다"라는 창이 나오면 **완료**를 누릅니다.
-   - **시스템 설정 → 개인정보 보호 및 보안**으로 갑니다. 아래쪽 보안 항목에 workaholic이 차단되었다는 안내가 있습니다. 그 옆의 **확인 없이 열기**를 누릅니다. Mac 암호를 넣습니다.
+   - **시스템 설정 → 개인정보 보호 및 보안**으로 갑니다. 아래쪽 보안 항목에 Thinkdeck(또는 workaholic)이 차단되었다는 안내가 있습니다. 그 옆의 **확인 없이 열기**를 누릅니다. Mac 암호를 넣습니다.
    - 이 과정은 처음 한 번만 합니다.
 4. 터미널에서 Claude Code CLI를 설치하고 로그인합니다:
    ```sh
@@ -52,7 +52,7 @@ You are helping a person install Thinkdeck on their Mac. Follow these steps in o
 
 **Rules**
 - Ask before each install. Do not use `sudo`. Do not change system settings yourself.
-- Do not overwrite an existing `/Applications/workaholic.app`. If it exists, stop and tell the person that Thinkdeck is already installed.
+- Do not delete or overwrite an installed app by hand (`/Applications/Thinkdeck.app`, or `/Applications/workaholic.app` before 0.14.4). The installer script updates an older copy safely: it copies and checks the new app first, then moves the old one to the Trash. App data is never touched.
 - The person types passwords and signs in to accounts. Never ask them to paste a password or token to you.
 - If a step fails, show the error and stop. Do not try workarounds that disable macOS security.
 
@@ -65,7 +65,7 @@ If you can run shell commands (for example Claude Code), run it yourself after t
 After the script:
 1. The person signs in to Claude: they run `~/.local/bin/claude`, sign in in the browser with their own account, and type `/exit`. This must be the person, not you.
 2. Only if they use Codex: they run `~/.local/bin/codex login`.
-3. Open the app: `open /Applications/workaholic.app`. If macOS blocks it, guide the person: **시스템 설정 → 개인정보 보호 및 보안 → 확인 없이 열기**, then the Mac password. Once only.
+3. Open the app: `open -a Thinkdeck` (or `open /Applications/workaholic.app` before 0.14.4). If macOS blocks it, guide the person: **시스템 설정 → 개인정보 보호 및 보안 → 확인 없이 열기**, then the Mac password. Once only.
 4. In Thinkdeck: **설정 → 슬라이드 엔진 → 설치** if the engine is not installed yet.
 
 If the script fails, show the error line and stop. Do not try workarounds that disable macOS security.
