@@ -43,17 +43,23 @@ if [ $need = 1 ]; then
   ditto "$src" "$stage" && codesign --verify --deep --strict "$stage" 2>/dev/null \
     || { rm -rf "$stage"; hdiutil detach -quiet "$tmp/mnt"; fail "새 앱을 복사하거나 확인하지 못했습니다. 예전 앱은 그대로입니다."; }
   hdiutil detach -quiet "$tmp/mnt"; rm -rf "$tmp"
+  leftover=""
   for n in Thinkdeck.app workaholic.app; do
-    if [ -d "$APPS_DIR/$n" ]; then mv "$APPS_DIR/$n" "$HOME/.Trash/${n%.app}-$installed-$(date +%s).app" \
-      || { rm -rf "$stage"; fail "예전 앱을 휴지통으로 옮기지 못했습니다. 예전 앱은 그대로입니다."; }; fi
+    [ -d "$APPS_DIR/$n" ] || continue
+    if ! mv "$APPS_DIR/$n" "$HOME/.Trash/${n%.app}-$installed-$(date +%s).app" 2>/dev/null; then
+      # macOS can refuse (앱 관리). Same name: stop, old app stays. Other name: keep it, install the new one beside it.
+      [ "$n" = "$name" ] && { rm -rf "$stage"; fail "예전 앱을 바꾸지 못했습니다 (macOS가 막음). 예전 앱은 그대로입니다. 응용 프로그램 폴더에서 $n 을 휴지통으로 옮긴 뒤 이 줄을 다시 실행하세요."; }
+      leftover="$n"
+    fi
   done
   mv "$stage" "$APPS_DIR/$name" || fail "새 앱을 제자리에 두지 못했습니다: $stage"
   APPDIR="$APPS_DIR/$name"
+  [ -n "$leftover" ] && printf '    ! 예전 앱(%s)은 macOS가 막아서 그대로 남았습니다. 응용 프로그램 폴더에서 휴지통으로 옮겨 주세요.\n' "$leftover"
   if [ -n "$installed" ]; then ok "새 버전으로 바꿨습니다 ($(defaults read "$APPDIR/Contents/Info" CFBundleShortVersionString)). 예전 앱은 휴지통에 있고, 데이터는 그대로입니다."
   else ok "설치했습니다 ($(defaults read "$APPDIR/Contents/Info" CFBundleShortVersionString))."; fi
 fi
 
-say "2/5 Claude Code CLI"
+say "2/5 Claude Code CLI와 로그인"
 if [ -x "$HOME/.local/bin/claude" ] || command -v claude >/dev/null 2>&1; then
   ok "이미 설치되어 있습니다."
 else
@@ -61,26 +67,50 @@ else
   ok "설치했습니다."
 fi
 
+ask() { # Enter = yes
+  [ -n "${THINKDECK_NO_PROMPT:-}" ] && return 1
+  printf '%s [Y/n] ' "$1"; read -r a < /dev/tty || return 1
+  case "$a" in n|N|no) return 1;; *) return 0;; esac
+}
+ask_no() { # Enter = no
+  [ -n "${THINKDECK_NO_PROMPT:-}" ] && return 1
+  printf '%s [y/N] ' "$1"; read -r a < /dev/tty || return 1
+  case "$a" in y|Y|yes|ㅇ) return 0;; *) return 1;; esac
+}
+trap : INT   # Ctrl-C stops only the running login, not this script
+CLAUDE="$HOME/.local/bin/claude"; [ -x "$CLAUDE" ] || CLAUDE=$(command -v claude)
+if "$CLAUDE" auth status >/dev/null 2>&1; then
+  ok "Claude: 이미 로그인되어 있습니다."
+elif ask "    Claude에 로그인합니다. 브라우저가 열리면 평소 쓰는 Claude 계정으로 로그인하고, 끝나면 이 창으로 돌아오세요. 시작할까요?"; then
+  if "$CLAUDE" auth login < /dev/tty; then ok "Claude 로그인 완료."
+  else printf '    ! Claude 로그인이 끝나지 않았습니다. 설치가 끝난 뒤 앱의 Settings → Claude → 로그인 버튼으로 해도 됩니다.\n'; fi
+else
+  printf '    - Claude 로그인을 건너뛰었습니다. 나중에 앱의 Settings → Claude → 로그인 버튼으로 하면 됩니다.\n'
+fi
+trap - INT
+
 say "3/5 Codex CLI"
 if [ -x "$HOME/.local/bin/codex" ] || command -v codex >/dev/null 2>&1; then
   ok "이미 설치되어 있습니다."
 else
   tmp=$(mktemp -d)
-  curl -fL --progress-bar -o "$tmp/c.tgz" https://github.com/openai/codex/releases/latest/download/codex-aarch64-apple-darwin.tar.gz || fail "Codex 다운로드 실패"
-  tar -xzf "$tmp/c.tgz" -C "$tmp" || fail "Codex 압축 해제 실패"
-  bin=$(find "$tmp" -type f -name 'codex*' ! -name '*.tgz' | head -1)
-  [ -n "$bin" ] || fail "Codex 실행 파일을 찾지 못했습니다"
-  install -m 0755 "$bin" "$HOME/.local/bin/codex"; rm -rf "$tmp"
-  ok "설치했습니다 (~/.local/bin/codex)."
+  if curl -fL --progress-bar -o "$tmp/c.tgz" https://github.com/openai/codex/releases/latest/download/codex-aarch64-apple-darwin.tar.gz \
+     && tar -xzf "$tmp/c.tgz" -C "$tmp" && bin=$(find "$tmp" -type f -name 'codex*' ! -name '*.tgz' | head -1) && [ -n "$bin" ] \
+     && install -m 0755 "$bin" "$HOME/.local/bin/codex"; then ok "설치했습니다."
+  else printf '    ! Codex를 설치하지 못했습니다. Codex는 선택이라 계속합니다.\n'; fi
+  rm -rf "$tmp"
 fi
 
 say "4/5 Node.js (슬라이드용)"
+[ -s "$HOME/.nvm/nvm.sh" ] && { export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; }
 if command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 20 ]; then
   ok "이미 설치되어 있습니다 ($(node -v))."
 else
   export NVM_DIR="$HOME/.nvm"
-  [ -s "$NVM_DIR/nvm.sh" ] || curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh | bash >/dev/null || fail "nvm 설치 실패"
-  . "$NVM_DIR/nvm.sh" && nvm install --lts >/dev/null && ok "설치했습니다 ($(node -v))." || fail "Node 설치 실패"
+  # nvm.sh only: no git, so no Command Line Tools popup.
+  { [ -s "$NVM_DIR/nvm.sh" ] || { mkdir -p "$NVM_DIR" && curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/nvm.sh -o "$NVM_DIR/nvm.sh"; }; } \
+    && . "$NVM_DIR/nvm.sh" && nvm install --lts >/dev/null 2>&1 && ok "설치했습니다 ($(node -v))." \
+    || printf '    ! Node를 설치하지 못했습니다. 슬라이드 기능만 나중에 됩니다. 계속합니다.\n'
 fi
 
 say "5/5 슬라이드 엔진"
@@ -88,8 +118,8 @@ BIN="$APPDIR/Contents/MacOS/$(defaults read "$APPDIR/Contents/Info" CFBundleExec
 [ -s "$HOME/.nvm/nvm.sh" ] && { export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; }
 appver=$(defaults read "$APPDIR/Contents/Info" CFBundleShortVersionString 2>/dev/null)
 if [ -x "$BIN" ] && [ -n "$appver" ] && ! older "$appver" "0.14.3"; then
-  printf '    받는 중입니다 (약 350 MB, 몇 분 걸립니다)...\n'
-  out=$("$BIN" --install-slide-engine 2>/dev/null | tail -1)
+  printf '    받는 중입니다 (약 350 MB, 몇 분 걸립니다). 멈춘 것처럼 보여도 창을 닫지 마세요...\n'
+  out=$("$BIN" --install-slide-engine | tail -1)
   case "$out" in *'"ok":true'*) ok "준비되었습니다.";;
     *) printf '    ! 엔진 설치가 끝나지 않았습니다. 앱을 처음 열면 앱이 다시 설치합니다.\n    (%s)\n' "$(printf '%s' "$out" | sed -n 's/.*"message" *: *"\([^"]*\)".*/\1/p')";; esac
 else
@@ -99,37 +129,23 @@ fi
 case ":$(zsh -lic 'echo $PATH' 2>/dev/null):" in *":$HOME/.local/bin:"*) ;; *)
   echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.zshrc" ;; esac
 
-ask() { # Enter = yes
-  [ -n "${THINKDECK_NO_PROMPT:-}" ] && return 1
-  printf '%s [Y/n] ' "$1"; read -r a < /dev/tty || return 1
-  case "$a" in n|N|no) return 1;; *) return 0;; esac
-}
-
-say "로그인 (본인 계정)"
-CLAUDE="$HOME/.local/bin/claude"; [ -x "$CLAUDE" ] || CLAUDE=$(command -v claude)
-if "$CLAUDE" auth status >/dev/null 2>&1; then
-  ok "Claude: 이미 로그인되어 있습니다."
-elif ask "    Claude에 로그인합니다. 브라우저가 열리면 로그인하고, 끝나면 이 창으로 돌아오세요. 시작할까요?"; then
-  if "$CLAUDE" auth login < /dev/tty; then ok "Claude 로그인 완료."
-  else printf '    ! Claude 로그인이 끝나지 않았습니다. 설치 줄을 다시 붙여 넣으면 여기부터 이어집니다.\n'; fi
-else
-  printf '    - Claude 로그인을 건너뛰었습니다. 설치 줄을 다시 붙여 넣으면 다시 묻습니다.\n'
-fi
-CODEX="$HOME/.local/bin/codex"; [ -x "$CODEX" ] || CODEX=$(command -v codex)
-if "$CODEX" login status >/dev/null 2>&1; then
-  ok "Codex: 이미 로그인되어 있습니다."
-elif ask "    Codex(ChatGPT 계정)도 쓰시나요? 로그인하려면 Enter, 안 쓰면 n"; then
-  if "$CODEX" login < /dev/tty; then ok "Codex 로그인 완료."
-  else printf '    ! Codex 로그인이 끝나지 않았습니다.\n'; fi
-else
-  printf '    - Codex는 건너뛰었습니다. Claude만 써도 됩니다.\n'
+CODEX="$HOME/.local/bin/codex"; [ -x "$CODEX" ] || CODEX=$(command -v codex 2>/dev/null)
+if [ -n "$CODEX" ] && ! "$CODEX" login status >/dev/null 2>&1; then
+  say "Codex (선택)"
+  trap : INT
+  if ask_no "    ChatGPT 유료 계정으로 Codex도 쓰시나요? 쓰면 y, 아니면 그냥 Enter"; then
+    if "$CODEX" login < /dev/tty; then ok "Codex 로그인 완료."
+    else printf '    ! Codex 로그인이 끝나지 않았습니다. 나중에 앱의 Settings → Codex에서 해도 됩니다.\n'; fi
+  else printf '    - 건너뛰었습니다. Claude만 써도 됩니다.\n'; fi
+  trap - INT
 fi
 
 say "Thinkdeck을 엽니다"
 [ -n "${THINKDECK_NO_PROMPT:-}" ] || open "$APPDIR"
 cat <<'EOF'
-  macOS가 "열 수 없습니다"라고 막으면:
-    1) 그 창에서 [완료]를 누르고
-    2) 시스템 설정 → 개인정보 보호 및 보안 → 아래쪽 "확인 없이 열기"를 누른 뒤 Mac 암호를 넣으세요. (처음 한 번만)
 
+    ✓ 설치가 끝났습니다. 이 터미널 창은 닫아도 됩니다.
+
+    (드물게) macOS가 "열 수 없습니다"라고 막으면: 그 창에서 [완료] →
+    시스템 설정 → 개인정보 보호 및 보안 → 아래쪽 "확인 없이 열기" → Mac 암호. 처음 한 번만입니다.
 EOF
